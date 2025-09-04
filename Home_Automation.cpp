@@ -14,16 +14,16 @@ IPAddress gateway(192,168,1,1);
 IPAddress subnet(255,255,255,0);
 const char* MDNS_NAME = "alpha";
 //pin diagram
-#define LIGHT_PIN 33
+#define LIGHT_PIN 14
 #define DIM_LIGHT_PIN 27
 #define FAN_PIN 26
-#define MOTOR_PIN 13
+#define MOTOR_PIN 33
 const bool RELAY_ACTIVE_HIGH = false;
-#define DHTPIN 14
+#define DHTPIN 12
 #define DHTTYPE DHT11
 DHT dht(DHTPIN, DHTTYPE);
-#define RAIN_PIN 34
-#define US_TRIG_PIN 12
+#define RAIN_PIN 13
+#define US_TRIG_PIN 32
 #define US_ECHO_PIN 35
 const float TANK_HEIGHT_CM = 40.0f;
 //Server and socket
