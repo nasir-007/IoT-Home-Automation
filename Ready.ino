@@ -1,63 +1,63 @@
-// This code is for an ESP32 microcontroller to run a home automation web server.
-// It serves an HTML/CSS/JS page and communicates with it via WebSockets.
-// This version is updated to precisely match the user's provided front-end logic,
-// including the auto-mode simulation and fixes the WebSocket communication.
-
+/*Bismillah Hir Rahmanir Raheem*/ 
+/*Team Alpha Code Home Automation - Final Version with Servo*/
 #include <WiFi.h>
 #include <WebServer.h>
 #include <WebSocketsServer.h>
 #include <ESPmDNS.h>
 #include "DHT.h"
 #include <ArduinoJson.h>
+#include <ESP32Servo.h>  // Servo library
 
-// ===== WiFi & mDNS =====
-const char* ssid = "YOUR_WIFI_SSID"; // Your WiFi SSID
-const char* password = "YOUR_WIFI_PASSWORD"; // Your WiFi password
+//wifi credentials
+const char* ssid = "YOUR_WIFI_SSID"; 
+const char* password = "YOUR_WIFI_PASSWORD"; 
 IPAddress local_IP(192,168,1,50);
 IPAddress gateway(192,168,1,1);
 IPAddress subnet(255,255,255,0);
 const char* MDNS_NAME = "alpha";
 
-// ===== Pins =====
-#define LIGHT_PIN 33
+//pin configuration
+#define LIGHT_PIN 14
 #define DIM_LIGHT_PIN 27
 #define FAN_PIN 26
-#define MOTOR_PIN 14
-const bool RELAY_ACTIVE_HIGH = true;
-
-#define DHTPIN 13
+#define MOTOR_PIN 33
+#define SERVO_PIN 18        // Changed to GPIO 18 (more reliable)
+#define DHTPIN 12
 #define DHTTYPE DHT11
-DHT dht(DHTPIN, DHTTYPE);
-
-#define RAIN_PIN 34
-
-// Sonar
-#define US_TRIG_PIN 12
+#define RAIN_PIN 13
+#define US_TRIG_PIN 32
 #define US_ECHO_PIN 35
+
+const bool RELAY_ACTIVE_HIGH = false;
 const float TANK_HEIGHT_CM = 40.0f;
 
-// ===== Servers =====
+//objects
 WebServer server(80);
 WebSocketsServer webSocket(81);
+DHT dht(DHTPIN, DHTTYPE);
+Servo rainServo;
 
-// ===== States =====
+//state variables
 bool lightState = false;
 bool dimLightState = false;
 bool fanState = false;
 bool fanAutoMode = false;
 bool motorState = false;
 bool motorAutoMode = false;
+bool servoAutoMode = true;    // Servo auto mode (default ON)
+bool servoState = false;      // false = 0°(open), true = 90°(closed)
+bool lastRainState = false;   // Track rain state changes
 int fanThresholdC = 25;
 int motorThresholdPct = 20;
 
-// ===== HTML (UI) =====
+//web interface html
 const char htmlPage[] PROGMEM = R"HTML(
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ESP32 Home Automation</title>
+<title>ESP32 Smart Home - Team Alpha</title>
 <style>
 :root{
   --bg:#0b1220;--card:#0f172a;--fg:#e5e7eb;
@@ -78,10 +78,9 @@ h2{margin:0 0 4px;font-size:20px;color:#cbd5e1;}
 .row{display:flex;gap:4px;flex-wrap:wrap;}
 button{flex:1 1 120px;border:0;border-radius:18px;padding:14px 12px;font-size:18px;cursor:pointer;color:#fff;background:#1e293b;transition:.15s}
 button.auto{flex:1 1 60px;border-radius:18px;padding:12px 10px;font-size:18px;font-weight:600;cursor:pointer;color:#fff;background:#1e293b;transition:.15s}
-button.setValue{flex:1 1 30px;border-radius:15px;padding:12px 10px;font-size:18px;cursor:pointer;color:#fff;background:#1e293b;transition:.15s}
 button.on{background:var(--ok);color:#fff} 
 button.warn{background:var(--warn);color:#000}
-.tank{margin-top:10px;border-radius:18px;background:#0b1328;border:2px solid #1f2937;padding:2px;}
+.tank{margin-top:1px;border-radius:18px;background:#0b1328;border:2px solid #1f2937;padding:2px;}
 .bar{height:45px;background:#0b1220;border-radius:18px;overflow:hidden;}
 .bar>span{display:block;height:100%;width:0%;background:linear-gradient(90deg,#ff0000,#00ff00);}
 .hint{opacity:.4;font-size:14px;margin-top:0px;}
@@ -91,9 +90,10 @@ select{background:#1e293b;color:#fff;border:none;padding:6px;border-radius:8px;}
 </style>
 </head>
 <body>
-<h2 style="text-align:center; margin-top:10px; color:#00ff04;">Welcome To Alpha House</h2>
+<h2 style="text-align:center; margin-top:10px; color:#00ff04;">🏠 Welcome To Alpha Smart Home 🏠</h2>
 
 <div class="wrap">
+  <!-- Sensor Status -->
   <div class="weather">
     <div class="pill" id="tP"><div class="k">🌡Temperature🌡</div><div class="v" id="temp">-- °C</div></div>
     <div class="pill" id="hP"><div class="k">💧Humidity💧</div><div class="v" id="hum">-- %</div></div>
@@ -102,289 +102,413 @@ select{background:#1e293b;color:#fff;border:none;padding:6px;border-radius:8px;}
   </div>
 
   <div class="grid">
-    <!-- Lights -->
+    <!-- Left Column: Lights, Fan, Servo -->
     <div class="card">
-      <h2>💡Lights</h2>
-      <div class="row" style="margin-top:10px;">
+      <!-- Lights -->
+      <h2>💡 Lighting Control</h2>
+      <div class="row" style="margin-top:2px;">
         <button id="light">Light OFF</button>
         <button id="dim">Dim OFF</button>
       </div>
       <div class="row">
-         <div  class="hint">Note: Green Means ON</div>
+         <div class="hint">Green = ON, Gray = OFF</div>
       </div>
 
-    <!-- Fan -->
-     <div class="row" style="margin-top:10px;">
-        <h2>🌀Fan</h2>
-     </div>
+      <!-- Fan Control -->
+      <div class="row" style="margin-top:1px;">
+        <h2>🌀 Fan Control</h2>
+      </div>
       <div class="row">
         <button id="fan_auto" class="auto">Auto OFF</button>
         <select id="fanSelect"></select>
       </div>
-        <div class="row">
+      <div class="row">
         <div id="fanVal" class="hint"></div>
       </div>
-        <div class="row" style="margin-top:4px;">
-        <button id="fan_menual">Fan OFF</button>
+      <div class="row" style="margin-top:4px;">
+        <button id="fan_manual">Fan OFF</button>
       </div>
+
+     
     </div>
 
-
-
-    <!-- Tank -->
+    <!-- Right Column: Tank & Motor -->
     <div class="card">
-      <h2>🔋Tank Status</h2>
+      <h2>🔋 Water Tank Status</h2>
       <div class="tank">
         <div style="font-size: 18px;margin-top:2px;padding:6px"><b>Level: </b><b id="tank">--%</b></div>
-        <div class="bar" style="margin-top: 12px;"><span id="tankbar"></span></div>
+        <div class="bar" style="margin-top: 10px;"><span id="tankbar"></span></div>
       </div>
-      <div class="row"><div class="hint">Tips: Recommend Auto</div></div>
-      <!-- Motor -->
-       <div class="row" style="margin-top:10px;">
-      <h2>🚰Water Pump</h2>
+      <div class="row"><div class="hint">Recommendation: Use Auto Mode</div></div>
+      
+      <!-- Motor Control -->
+      <div class="row" style="margin-top:1px;">
+        <h2>🚰 Water Pump</h2>
       </div>
       <div class="row">
-        <button id="mauto" class="auto">Auto OFF</button>
+        <button id="motor_auto" class="auto">Auto OFF</button>
         <select id="motorSelect"></select>
-        </div>
-        <div class="row">
+      </div>
+      <div class="row">
         <div id="motorVal" class="hint"></div>
       </div>
-        <div class="row" style="margin-top:4px;">
-        <button id="motor">Motor OFF</button>
+      <div class="row" style="margin-top:4px;">
+        <button id="motor_manual">Motor OFF</button>
       </div>  
     </div>
+  </div>
 
-  <div class="foot">Host: <span id="host"></span></div>
+    <!-- Servo Control -->    
+     <div class="card" style="margin-top:6px;">
+      
+        <h2>☔ Rain Protection</h2>
+      
+      <div class="row">
+        <button id="servo_auto" class="auto">Auto ON</button>
+        <button id="servo_manual">Cover Open</button>
+      </div>
+      <div class="row">
+        <div id="servoVal" class="hint">Auto: Rain Protection Active</div>
+      </div>
+      </div>
+    
+
+  <div class="foot">🌐 Host: <span id="host"></span> | Team Alpha Smart Home System</div>
 </div>
 
 <script>
-const hostEl=document.getElementById('host'); hostEl.textContent=location.host;
-const ws = new WebSocket('ws://'+location.hostname+':81/');
+// Initialize connection
+const hostEl = document.getElementById('host'); 
+hostEl.textContent = location.host;
+const ws = new WebSocket('ws://' + location.hostname + ':81/');
 
+// Get all UI elements
 const btnLight = document.getElementById('light');
 const btnDim = document.getElementById('dim');
 const btnFanAuto = document.getElementById('fan_auto');
-const btnFanManual = document.getElementById('fan_menual');
+const btnFanManual = document.getElementById('fan_manual');
 const fanSelect = document.getElementById('fanSelect');
 const fanVal = document.getElementById('fanVal');
-const btnMotorAuto = document.getElementById('mauto');
-const btnMotorManual = document.getElementById('motor');
+const btnServoAuto = document.getElementById('servo_auto');
+const btnServoManual = document.getElementById('servo_manual');
+const servoVal = document.getElementById('servoVal');
+const btnMotorAuto = document.getElementById('motor_auto');
+const btnMotorManual = document.getElementById('motor_manual');
 const motorSelect = document.getElementById('motorSelect');
 const motorVal = document.getElementById('motorVal');
 
-// Function to send messages to ESP32
+// Send WebSocket message
 function sendMsg(msg){
   if(ws.readyState === WebSocket.OPEN){
     ws.send(msg);
+    console.log('Sent: ' + msg);
   } else {
-    console.error("WebSocket not connected.");
+    console.error('WebSocket not connected');
   }
 }
 
-// Update UI based on data from ESP32
-ws.onmessage = (event)=>{
-  let data = JSON.parse(event.data);
-  
-  // Update sensor values
-  document.getElementById('temp').textContent = (data.t !== null) ? data.t + " °C" : "-- °C";
-  document.getElementById('hum').textContent = (data.h !== null) ? data.h + " %" : "-- %";
-  document.getElementById('rain').textContent = (data.rain === true) ? "Yes" : (data.rain === false) ? "No" : "--";
-  if(data.tank !== "NR") { 
-    document.getElementById('tank').textContent = data.tank + "%";
-    document.getElementById('tankbar').style.width = data.tank + "%"; 
+// Handle incoming WebSocket messages
+ws.onmessage = (event) => {
+  try {
+    let data = JSON.parse(event.data);
+    
+    // Update sensor readings
+    document.getElementById('temp').textContent = (data.t !== null) ? data.t + " °C" : "-- °C";
+    document.getElementById('hum').textContent = (data.h !== null) ? data.h + " %" : "-- %";
+    document.getElementById('rain').textContent = (data.rain === true) ? "Yes" : (data.rain === false) ? "No" : "--";
+    
+    // Update tank level
+    if(data.tank !== "NR") { 
+      document.getElementById('tank').textContent = data.tank + "%";
+      document.getElementById('tankbar').style.width = data.tank + "%"; 
+    }
+
+    // Update lights
+    btnLight.classList.toggle("on", data.light);
+    btnLight.textContent = data.light ? "Light ON" : "Light OFF";
+    btnDim.classList.toggle("on", data.dim);
+    btnDim.textContent = data.dim ? "Dim ON" : "Dim OFF";
+
+    // Update fan
+    fanSelect.value = data.fan_threshold;
+    updateFanUI(data.fan_auto, data.fan_manual, data.fan_threshold);
+
+    // Update servo
+    updateServoUI(data.servo_auto, data.servo_manual);
+
+    // Update motor
+    motorSelect.value = data.motor_threshold;
+    updateMotorUI(data.motor_auto, data.motor_manual, data.motor_threshold);
+    
+  } catch(e) {
+    console.error('JSON parse error:', e);
   }
-
-  // Update device states and UI based on received data
-  btnLight.classList.toggle("on", data.light);
-  btnLight.textContent = data.light ? "Light ON" : "Light OFF";
-
-  btnDim.classList.toggle("on", data.dim);
-  btnDim.textContent = data.dim ? "Dim ON" : "Dim OFF";
-
-  // Fan UI Logic
-  // Set the correct threshold value in the dropdown
-  fanSelect.value = data.fan_threshold;
-  updateFanUI(data.fan_auto, data.fan_manual, data.fan_threshold);
-
-  // Motor UI Logic
-  // Set the correct threshold value in the dropdown
-  motorSelect.value = data.motor_threshold;
-  updateMotorUI(data.motor_auto, data.motor_manual, data.motor_threshold);
 };
 
-// Functions to update UI for auto mode
+// Update Fan UI
 function updateFanUI(isAuto, isManualOn, thresholdTemp){
-  // Update local state variables based on broadcast from ESP32
-  // We don't need local variables here anymore as we rely on the broadcasted state
   if(isAuto){
-    btnFanAuto.textContent="Auto ON"; 
+    btnFanAuto.textContent = "Auto ON"; 
     btnFanAuto.classList.add("warn");
-    btnFanManual.textContent="Auto Active"; 
-    btnFanManual.disabled=true; 
+    btnFanManual.textContent = "Auto Active"; 
+    btnFanManual.disabled = true; 
     btnFanManual.classList.add("on");
-    fanVal.textContent="Auto: Activated ("+thresholdTemp+"°C)";
-  }else{
-    btnFanAuto.textContent="Auto OFF"; 
+    fanVal.textContent = "Auto Mode: Active (" + thresholdTemp + "°C threshold)";
+  } else {
+    btnFanAuto.textContent = "Auto OFF"; 
     btnFanAuto.classList.remove("warn");
-    btnFanManual.disabled=false;
-    fanVal.textContent="Auto: Default Set "+thresholdTemp+"°C";
-    // Check manual fan state
+    btnFanManual.disabled = false;
+    fanVal.textContent = "Manual Mode (Auto threshold: " + thresholdTemp + "°C)";
     btnFanManual.classList.toggle("on", isManualOn);
     btnFanManual.textContent = isManualOn ? "Fan ON" : "Fan OFF";
   }
 }
 
+// Update Servo UI
+function updateServoUI(isAuto, servoPosition){
+  if(isAuto){
+    btnServoAuto.textContent = "Auto ON";
+    btnServoAuto.classList.add("warn");
+    btnServoManual.textContent = "Auto Active";
+    btnServoManual.disabled = true;
+    btnServoManual.classList.add("on");
+    servoVal.textContent = "Auto Mode: Rain Protection Active";
+  } else {
+    btnServoAuto.textContent = "Auto OFF";
+    btnServoAuto.classList.remove("warn");
+    btnServoManual.disabled = false;
+    servoVal.textContent = "Manual Control Mode";
+    btnServoManual.classList.toggle("on", servoPosition);
+    btnServoManual.textContent = servoPosition ? "Cover Closed" : "Cover Open";
+  }
+}
+
+// Update Motor UI  
 function updateMotorUI(isAuto, isManualOn, thresholdLevel){
   if(isAuto){
-    btnMotorAuto.textContent="Auto ON";
+    btnMotorAuto.textContent = "Auto ON";
     btnMotorAuto.classList.add("warn");
-    btnMotorManual.textContent="Auto Active";
-    btnMotorManual.disabled=true;
+    btnMotorManual.textContent = "Auto Active";
+    btnMotorManual.disabled = true;
     btnMotorManual.classList.add("on");
-    motorVal.textContent="Auto: Activated less ("+thresholdLevel+"%)";
-  }else{
-    btnMotorAuto.textContent="Auto OFF";
+    motorVal.textContent = "Auto Mode: Active (< " + thresholdLevel + "% threshold)";
+  } else {
+    btnMotorAuto.textContent = "Auto OFF";
     btnMotorAuto.classList.remove("warn");
-    btnMotorManual.disabled=false;
-    motorVal.textContent="Auto: Default Set "+thresholdLevel+"%";
-    // Check manual motor state
+    btnMotorManual.disabled = false;
+    motorVal.textContent = "Manual Mode (Auto threshold: " + thresholdLevel + "%)";
     btnMotorManual.classList.toggle("on", isManualOn);
     btnMotorManual.textContent = isManualOn ? "Motor ON" : "Motor OFF";
   }
 }
 
-// Populate select options
-for(let i=20;i<=45;i++){ fanSelect.add(new Option(i+"°C",i)); }
-for(let i=5;i<=100;i+=5){ motorSelect.add(new Option(i+"%",i)); }
+// Populate dropdown options
+for(let i = 20; i <= 45; i++){ 
+  fanSelect.add(new Option(i + "°C", i)); 
+}
+for(let i = 5; i <= 100; i += 5){ 
+  motorSelect.add(new Option(i + "%", i)); 
+}
 
-// Assign event handlers to send commands
-btnLight.onclick = () => { sendMsg("light_toggle"); };
-btnDim.onclick = () => { sendMsg("dim_toggle"); };
-btnFanAuto.onclick = () => { sendMsg("fan_auto_toggle"); };
-btnFanManual.onclick = () => { sendMsg("fan_manual_toggle"); };
-fanSelect.onchange = () => { 
-  sendMsg("fan_manual_set:" + fanSelect.value); 
-};
-btnMotorAuto.onclick = () => { sendMsg("motor_auto_toggle"); };
-btnMotorManual.onclick = () => { sendMsg("motor_manual_toggle"); };
-motorSelect.onchange = () => { 
-  sendMsg("motor_manual_set:" + motorSelect.value); 
+// Event listeners
+btnLight.onclick = () => sendMsg("light_toggle");
+btnDim.onclick = () => sendMsg("dim_toggle");
+btnFanAuto.onclick = () => sendMsg("fan_auto_toggle");
+btnFanManual.onclick = () => sendMsg("fan_manual_toggle");
+fanSelect.onchange = () => sendMsg("fan_manual_set:" + fanSelect.value);
+btnServoAuto.onclick = () => sendMsg("servo_auto_toggle");
+btnServoManual.onclick = () => sendMsg("servo_manual_toggle");
+btnMotorAuto.onclick = () => sendMsg("motor_auto_toggle");
+btnMotorManual.onclick = () => sendMsg("motor_manual_toggle");
+motorSelect.onchange = () => sendMsg("motor_manual_set:" + motorSelect.value);
+
+// WebSocket connection status
+ws.onopen = () => {
+  document.getElementById('ws').textContent = "Connected";
+  console.log('WebSocket Connected');
 };
 
-// Initial WebSocket connection status
-ws.onopen = () => { document.getElementById('ws').textContent = "Connected"; };
-ws.onclose = () => { document.getElementById('ws').textContent = "Disconnected"; };
+ws.onclose = () => {
+  document.getElementById('ws').textContent = "Disconnected";
+  console.log('WebSocket Disconnected');
+};
+
+ws.onerror = (error) => {
+  console.error('WebSocket Error:', error);
+};
 </script>
 </body>
 </html>
 )HTML";
 
-// ===== Helpers =====
-inline void writeRelay(uint8_t pin, bool on){
-  if (RELAY_ACTIVE_HIGH) digitalWrite(pin, on ? HIGH : LOW);
-  else                    digitalWrite(pin, on ? LOW  : HIGH);
+// Helper functions
+inline void writeRelay(uint8_t pin, bool on) {
+  digitalWrite(pin, RELAY_ACTIVE_HIGH ? (on ? HIGH : LOW) : (on ? LOW : HIGH));
 }
 
-static inline float measureDistanceCM() {
-  digitalWrite(US_TRIG_PIN, LOW); delayMicroseconds(2);
-  digitalWrite(US_TRIG_PIN, HIGH); delayMicroseconds(10);
+float measureDistanceCM() {
+  digitalWrite(US_TRIG_PIN, LOW); 
+  delayMicroseconds(2);
+  digitalWrite(US_TRIG_PIN, HIGH); 
+  delayMicroseconds(10);
   digitalWrite(US_TRIG_PIN, LOW);
-  long dur = pulseIn(US_ECHO_PIN, HIGH, 40000UL);
-  if (dur == 0) return NAN;
-  return (dur * 0.0343f) / 2.0f;
+  
+  long duration = pulseIn(US_ECHO_PIN, HIGH, 40000UL);
+  if (duration == 0) return NAN;
+  return (duration * 0.0343f) / 2.0f;
 }
 
-String makeJSON(float t, float h, int rain, float tankPct){
-  String j = "{";
-  if(isnan(t)) j += "\"t\":null"; else j += "\"t\":"+String(t,1);
-  if(isnan(h)) j += ",\"h\":null"; else j += ",\"h\":"+String(h,0);
-  if(rain<0) j += ",\"rain\":\"NR\""; else j += ",\"rain\":" + String(rain==0?"true":"false");
-  if(isnan(tankPct)) j += ",\"tank\":\"NR\""; else j += ",\"tank\":"+String(tankPct,0);
-
-  j += ",\"light\":"+String(lightState?"true":"false");
-  j += ",\"dim\":"+String(dimLightState?"true":"false");
-  j += ",\"fan_auto\":"+String(fanAutoMode?"true":"false");
-  j += ",\"fan_manual\":"+String(fanState?"true":"false"); // fanState now represents manual state when auto is off
-  j += ",\"fan_threshold\":"+String(fanThresholdC); 
-  j += ",\"motor_auto\":"+String(motorAutoMode?"true":"false");
-  j += ",\"motor_manual\":"+String(motorState?"true":"false"); // motorState now represents manual state when auto is off
-  j += ",\"motor_threshold\":"+String(motorThresholdPct); 
-  j += "}";
-  return j;
+void moveServo(bool closed) {
+  Serial.print("🔄 Moving servo to: ");
+  
+  if (closed) {
+    Serial.println("90° (CLOSED) - Rain protection activated");
+    rainServo.write(90);
+  } else {
+    Serial.println("0° (OPEN) - Normal position");  
+    rainServo.write(0);
+  }
+  
+  delay(600);  // Give servo time to move
+  servoState = closed;
+  
+  // Verify position
+  int currentPos = rainServo.read();
+  Serial.print("✓ Servo position confirmed: ");
+  Serial.print(currentPos);
+  Serial.println("°");
 }
 
-void broadcastState(){
-  float t = dht.readTemperature();
-  float h = dht.readHumidity();
-  int rRaw = digitalRead(RAIN_PIN);
-  int rainVal = (rRaw == LOW) ? 0 : 1;
-  float tankP = NAN;
-  float d = measureDistanceCM();
-  if(!isnan(d) && TANK_HEIGHT_CM>1){
-    tankP = (TANK_HEIGHT_CM - d)*100.0f/TANK_HEIGHT_CM;
-    if(tankP>100) tankP=100;
-    if(tankP<0) tankP=0;
+String makeJSON(float t, float h, int rain, float tankPct) {
+  String json = "{";
+  
+  // Sensor data
+  json += (isnan(t)) ? "\"t\":null" : "\"t\":" + String(t, 1);
+  json += (isnan(h)) ? ",\"h\":null" : ",\"h\":" + String(h, 0);
+  json += (rain < 0) ? ",\"rain\":\"NR\"" : ",\"rain\":" + String(rain == 0 ? "true" : "false");
+  json += (isnan(tankPct)) ? ",\"tank\":\"NR\"" : ",\"tank\":" + String(tankPct, 0);
+  
+  // Device states
+  json += ",\"light\":" + String(lightState ? "true" : "false");
+  json += ",\"dim\":" + String(dimLightState ? "true" : "false");
+  json += ",\"fan_auto\":" + String(fanAutoMode ? "true" : "false");
+  json += ",\"fan_manual\":" + String(fanState ? "true" : "false"); 
+  json += ",\"fan_threshold\":" + String(fanThresholdC);
+  json += ",\"servo_auto\":" + String(servoAutoMode ? "true" : "false");
+  json += ",\"servo_manual\":" + String(servoState ? "true" : "false");
+  json += ",\"motor_auto\":" + String(motorAutoMode ? "true" : "false");
+  json += ",\"motor_manual\":" + String(motorState ? "true" : "false"); 
+  json += ",\"motor_threshold\":" + String(motorThresholdPct);
+  json += "}";
+  
+  return json;
+}
+
+void broadcastState() {
+  // Read sensors
+  float temp = dht.readTemperature();
+  float humidity = dht.readHumidity();
+  int rainRaw = digitalRead(RAIN_PIN);
+  int rainValue = (rainRaw == LOW) ? 0 : 1;  // LOW = rain detected
+  
+  // Calculate tank level
+  float tankPercent = NAN;
+  float distance = measureDistanceCM();
+  if (!isnan(distance) && TANK_HEIGHT_CM > 1) {
+    tankPercent = ((TANK_HEIGHT_CM - distance) * 100.0f) / TANK_HEIGHT_CM;
+    tankPercent = constrain(tankPercent, 0, 100);
   }
 
-  String stateJSON = makeJSON(t, h, rainVal, tankP);
+  // Send JSON data
+  String stateJSON = makeJSON(temp, humidity, rainValue, tankPercent);
   webSocket.broadcastTXT(stateJSON);
 }
 
-// ===== WebSocket Handler =====
-void handleWS(uint8_t clientNum, WStype_t type, uint8_t *payload, size_t length){
-  if(type==WStype_TEXT){
-    String msg = String((char*)payload);
-    msg.trim();
+void handleWebSocket(uint8_t clientNum, WStype_t type, uint8_t *payload, size_t length) {
+  if (type == WStype_TEXT) {
+    String message = String((char*)payload);
+    message.trim();
+    
+    Serial.print("📨 WebSocket command: ");
+    Serial.println(message);
 
-    if(msg=="light_toggle"){ lightState=!lightState; writeRelay(LIGHT_PIN, lightState); }
-    if(msg=="dim_toggle"){ dimLightState=!dimLightState; writeRelay(DIM_LIGHT_PIN, dimLightState); }
-
-    if(msg=="fan_auto_toggle"){ 
-      fanAutoMode=!fanAutoMode; 
-      if(!fanAutoMode) { // If turning auto mode OFF
-        fanState = false; // Turn fan off
+    // Light controls
+    if (message == "light_toggle") {
+      lightState = !lightState;
+      writeRelay(LIGHT_PIN, lightState);
+      Serial.println("💡 Light: " + String(lightState ? "ON" : "OFF"));
+    }
+    else if (message == "dim_toggle") {
+      dimLightState = !dimLightState;
+      writeRelay(DIM_LIGHT_PIN, dimLightState);
+      Serial.println("🔅 Dim Light: " + String(dimLightState ? "ON" : "OFF"));
+    }
+    
+    // Fan controls
+    else if (message == "fan_auto_toggle") {
+      fanAutoMode = !fanAutoMode;
+      if (!fanAutoMode) {
+        fanState = false;
         writeRelay(FAN_PIN, fanState);
       }
+      Serial.println("🌀 Fan Auto Mode: " + String(fanAutoMode ? "ON" : "OFF"));
     }
-    if(msg=="fan_manual_toggle"){
-      if(!fanAutoMode){
-        fanState=!fanState;
+    else if (message == "fan_manual_toggle") {
+      if (!fanAutoMode) {
+        fanState = !fanState;
         writeRelay(FAN_PIN, fanState);
+        Serial.println("🌀 Fan Manual: " + String(fanState ? "ON" : "OFF"));
       }
     }
-
-    if(msg=="motor_auto_toggle"){ 
-      motorAutoMode=!motorAutoMode; 
-      if(!motorAutoMode) { // If turning auto mode OFF
-        motorState = false; // Turn motor off
+    
+    // Servo controls
+    else if (message == "servo_auto_toggle") {
+      servoAutoMode = !servoAutoMode;
+      Serial.println("☔ Servo Auto Mode: " + String(servoAutoMode ? "ON" : "OFF"));
+    }
+    else if (message == "servo_manual_toggle") {
+      if (!servoAutoMode) {
+        moveServo(!servoState);
+      }
+    }
+    
+    // Motor controls
+    else if (message == "motor_auto_toggle") {
+      motorAutoMode = !motorAutoMode;
+      if (!motorAutoMode) {
+        motorState = false;
         writeRelay(MOTOR_PIN, motorState);
       }
+      Serial.println("🚰 Motor Auto Mode: " + String(motorAutoMode ? "ON" : "OFF"));
     }
-    if(msg=="motor_manual_toggle"){
-      if(!motorAutoMode){
-        motorState=!motorState; 
+    else if (message == "motor_manual_toggle") {
+      if (!motorAutoMode) {
+        motorState = !motorState;
         writeRelay(MOTOR_PIN, motorState);
+        Serial.println("🚰 Motor Manual: " + String(motorState ? "ON" : "OFF"));
       }
     }
-
-    // Manual set values
-    if(msg.startsWith("fan_manual_set:")){
-      fanThresholdC = msg.substring(msg.indexOf(":")+1).toInt();
+    
+    // Settings
+    else if (message.startsWith("fan_manual_set:")) {
+      fanThresholdC = message.substring(message.indexOf(":") + 1).toInt();
+      Serial.println("🌀 Fan threshold set to: " + String(fanThresholdC) + "°C");
     }
-    if(msg.startsWith("motor_manual_set:")){
-      motorThresholdPct = msg.substring(msg.indexOf(":")+1).toInt();
+    else if (message.startsWith("motor_manual_set:")) {
+      motorThresholdPct = message.substring(message.indexOf(":") + 1).toInt();
+      Serial.println("🚰 Motor threshold set to: " + String(motorThresholdPct) + "%");
     }
 
+    // Broadcast updated state
     broadcastState();
   }
 }
 
-// ===== Setup =====
 void setup() {
   Serial.begin(115200);
-
-  // Pins
+  Serial.println("\n🚀 Starting Alpha Smart Home System...");
+  
+  // Initialize pins
   pinMode(LIGHT_PIN, OUTPUT);
   pinMode(DIM_LIGHT_PIN, OUTPUT);
   pinMode(FAN_PIN, OUTPUT);
@@ -393,64 +517,153 @@ void setup() {
   pinMode(US_TRIG_PIN, OUTPUT);
   pinMode(US_ECHO_PIN, INPUT);
   
-  writeRelay(LIGHT_PIN,false);
-  writeRelay(DIM_LIGHT_PIN,false);
-  writeRelay(FAN_PIN,false);
-  writeRelay(MOTOR_PIN,false);
-
+  // Initialize relays (all OFF)
+  writeRelay(LIGHT_PIN, false);
+  writeRelay(DIM_LIGHT_PIN, false);
+  writeRelay(FAN_PIN, false);
+  writeRelay(MOTOR_PIN, false);
+  Serial.println("✓ Relay pins initialized");
+  
+  // Initialize DHT sensor
   dht.begin();
-
-  // WiFi
+  Serial.println("✓ DHT sensor initialized");
+  
+  // Initialize servo with comprehensive testing
+  Serial.println("🔧 Initializing servo motor...");
+  rainServo.attach(SERVO_PIN);
+  delay(100);
+  
+  // Test servo movement
+  Serial.println("🧪 Testing servo movement...");
+  rainServo.write(0);    // Start position
+  delay(1000);
+  Serial.println("  ↪ Moved to 0° (Open)");
+  
+  rainServo.write(90);   // Test 90 degrees
+  delay(1000);
+  Serial.println("  ↪ Moved to 90° (Closed)");
+  
+  rainServo.write(0);    // Return to start
+  delay(1000);
+  Serial.println("  ↪ Returned to 0° (Open)");
+  
+  servoState = false;    // Set initial state
+  Serial.println("✅ Servo initialization complete!");
+  
+  // WiFi connection
   WiFi.config(local_IP, gateway, subnet);
   WiFi.begin(ssid, password);
-  Serial.print("Connecting WiFi");
-  while(WiFi.status()!=WL_CONNECTED){ Serial.print("."); delay(500);}
-  Serial.println("\nWiFi Connected: "+WiFi.localIP().toString());
-
-  // mDNS
-  if(!MDNS.begin(MDNS_NAME)) Serial.println("Error starting mDNS");
-
-  // Server
-  server.on("/", [](){ server.send_P(200, "text/html", htmlPage); });
+  Serial.print("🌐 Connecting to WiFi");
+  
+  while (WiFi.status() != WL_CONNECTED) {
+    Serial.print(".");
+    delay(500);
+  }
+  
+  Serial.println();
+  Serial.println("✅ WiFi Connected!");
+  Serial.print("📍 IP Address: ");
+  Serial.println(WiFi.localIP());
+  
+  // Initialize mDNS
+  if (!MDNS.begin(MDNS_NAME)) {
+    Serial.println("❌ Error starting mDNS");
+  } else {
+    Serial.println("✅ mDNS started: " + String(MDNS_NAME) + ".local");
+  }
+  
+  // Start web server
+  server.on("/", []() {
+    server.send_P(200, "text/html", htmlPage);
+  });
   server.begin();
-
-  // WebSocket
+  Serial.println("✅ Web server started on port 80");
+  
+  // Start WebSocket server
   webSocket.begin();
-  webSocket.onEvent(handleWS);
+  webSocket.onEvent(handleWebSocket);
+  Serial.println("✅ WebSocket server started on port 81");
+  
+  Serial.println("\n🎉 SYSTEM READY!");
+  Serial.println("===================================");
+  Serial.println("🌐 Web Interface: http://" + WiFi.localIP().toString());
+  Serial.println("🌐 Local Access: http://" + String(MDNS_NAME) + ".local");
+  Serial.println("📍 Servo Pin: GPIO " + String(SERVO_PIN));
+  Serial.println("☔ Rain Protection: AUTO (ON)");
+  Serial.println("===================================\n");
 }
 
-// ===== Loop =====
 unsigned long lastBroadcast = 0;
+unsigned long lastSerialUpdate = 0;
+
 void loop() {
+  // Handle web server and WebSocket
   server.handleClient();
   webSocket.loop();
-
-  // Auto fan
-  if(fanAutoMode){
-    float temp = dht.readTemperature();
-    if(!isnan(temp)) fanState = (temp >= fanThresholdC);
-    writeRelay(FAN_PIN, fanState);
-  } else {
-    // In manual mode, the fanState is controlled only by the manual toggle.
-    // We already do the writeRelay in handleWS, so nothing to do here.
-  }
-
   
-// Auto motor
-  if(motorAutoMode){
-    float d = measureDistanceCM();
-    float levelPct = (TANK_HEIGHT_CM - d)*100.0f/TANK_HEIGHT_CM;
-    if(levelPct<0) levelPct=0; if(levelPct>100) levelPct=100;
-    motorState = (levelPct < motorThresholdPct);
-    writeRelay(MOTOR_PIN, motorState);
-  } else {
-    // In manual mode, the motorState is controlled only by the manual toggle.
-    // We already do the writeRelay in handleWS, so nothing to do here.
+  // Auto Fan Control
+  if (fanAutoMode) {
+    float temp = dht.readTemperature();
+    if (!isnan(temp)) {
+      bool shouldFanRun = (temp >= fanThresholdC);
+      if (fanState != shouldFanRun) {
+        fanState = shouldFanRun;
+        writeRelay(FAN_PIN, fanState);
+        Serial.println("🌀 Auto Fan: " + String(fanState ? "ON" : "OFF") + " (Temp: " + String(temp, 1) + "°C)");
+      }
+    }
   }
 
-  // Broadcast every 2 seconds
-  if(millis() - lastBroadcast > 2000){
+  // Auto Servo Rain Protection
+  if (servoAutoMode) {
+    int rainRaw = digitalRead(RAIN_PIN);
+    bool rainDetected = (rainRaw == LOW);  // LOW = rain detected
+    
+    // Only move servo when rain state changes
+    if (rainDetected != lastRainState) {
+      if (rainDetected) {
+        moveServo(true);   // Close cover
+        Serial.println("🌧️ RAIN DETECTED! Cover automatically closed.");
+      } else {
+        moveServo(false);  // Open cover
+        Serial.println("☀️ Rain stopped. Cover automatically opened.");
+      }
+      lastRainState = rainDetected;
+    }
+  }
+
+  // Auto Motor Control
+  if (motorAutoMode) {
+    float distance = measureDistanceCM();
+    if (!isnan(distance) && TANK_HEIGHT_CM > 1) {
+      float levelPercent = ((TANK_HEIGHT_CM - distance) * 100.0f) / TANK_HEIGHT_CM;
+      levelPercent = constrain(levelPercent, 0, 100);
+
+      const int motorOnThreshold = motorThresholdPct;
+      const int motorOffThreshold = 95;
+      
+      bool shouldMotorRun = motorState;
+      
+      if (!motorState && levelPercent < motorOnThreshold) {
+        shouldMotorRun = true;
+        Serial.println("🚰 Auto Motor: ON (Tank: " + String(levelPercent, 1) + "%)");
+      }
+      else if (motorState && levelPercent > motorOffThreshold) {
+        shouldMotorRun = false;
+        Serial.println("🚰 Auto Motor: OFF (Tank: " + String(levelPercent, 1) + "%)");
+      }
+      
+      if (motorState != shouldMotorRun) {
+        motorState = shouldMotorRun;
+        writeRelay(MOTOR_PIN, motorState);
+      }
+    }
+  }
+
+  // Broadcast state every 1 second
+  if (millis() - lastBroadcast > 1000) {
     broadcastState();
     lastBroadcast = millis();
   }
+  
 }
