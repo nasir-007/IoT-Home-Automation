@@ -1,59 +1,82 @@
-# IoT-Based Home Automation & Hybrid Control System
+# IoT-Based Home Automation & Hybrid Control System  
 
 **Team Name:** Team Alpha  
+**Project Name:** Alpha Home Automation  
+**Product Name:** Alpha House  
 **Supervisor:** Md. Hasibur Rahman, Lecturer  
 Department of Computer Science & Engineering  
 Khwaja Yunus Ali University  
 
 ---
 
-## 📖 Overview
-This project focuses on building a **smart IoT-based home automation system** with an **automatic water pump controller** using the **ESP32 NodeMCU**.  
+## 📖 Overview  
+This project demonstrates a **smart IoT-based home automation system** using the **ESP32 NodeMCU** with **hybrid control**.  
 
-The system enables:
-- Remote and manual control of home appliances (2 bulbs, 1 fan, 1 water pump).  
-- Automatic water pump control using a **ultrasonic sonar sensor** to measure the water level.  
-- Environmental monitoring with **DHT11 (temperature & humidity)** and also **rain sensor** for weather conditions.  
-- Both **auto/remote** and **manual** modes using physical switches or remote device (mobail/web).  
-- Real-time updates through IoT dashboard (mobile/web).  
+The system enables both **manual** and **remote/web-based** operation of home appliances. It also provides **automatic functionalities** such as water pump control and rain protection.  
 
-This provides a **low-cost, efficient, and user-friendly** smart home solution.  
+Key highlights:  
+- Control **2 bulbs, 1 fan, 1 water pump** via physical switches or IoT dashboard (mobile/web).  
+- **Automatic water pump control** using ultrasonic sensor (tank water level).  
+- **Rain detection & auto rain cover** using servo motor.  
+- **Temperature & humidity monitoring** with DHT11.  
+- Real-time system updates and monitoring through ESP32 web server.  
 
----
-
-## ⚡ Features
-- ✅ Control 2 bulbs, 1 fan, and 1 water pump via IoT or manual switches  
-- ✅ Automatic water pump ON/OFF based on tank water level  
-- ✅ Rain sensor input to checkout during rainfall  
-- ✅ Temperature & humidity monitoring with DHT11 sensor  
-- ✅ Manual override with physical switches or your remote device
-- ✅ Real-time IoT monitoring using ESP32 Wi-Fi  
+The goal is to provide a **low-cost, reliable, and user-friendly smart home solution**.  
 
 ---
 
-## 🛠 Hardware Components
+## ⚡ Features  
+- ✅ Control 2 bulbs, 1 fan, and 1 water pump (manual + IoT/web)  
+- ✅ Automatic water pump ON/OFF based on ultrasonic water level sensor  
+- ✅ Rain detection + automatic servo-based rain cover system  
+- ✅ Temperature & humidity monitoring with DHT11  
+- ✅ Manual override using physical switches  
+- ✅ Real-time IoT dashboard (mobile/web) via ESP32 Wi-Fi  
+- ✅ Hybrid control → local + remote access  
+
+---
+
+## 🛠 Hardware Components  
 - **ESP32 NodeMCU** (main controller)  
-- **Sonar/Ultrasonic Sensor (HC-SR04)** → water tank level measurement  
-- **Rain Sensor Module** → detect rain conditions  
+- **Ultrasonic Sensor (HC-SR04)** → water level measurement  
+- **Rain Sensor Module** → rainfall detection  
+- **Servo Motor (SG90/MG90)** → automatic rain cover  
 - **DHT11 Sensor** → temperature & humidity monitoring  
-- **4-Channel Relay Module** → control 2 bulbs, 1 fan, and 1 water pump  
-- **4 Manual Switches** → physical override for each device
-- **Mobail Appication** → remoted override for each device 
+- **4-Channel Relay Module** → control bulbs, fan, pump  
+- **4 Manual Switches** → physical override  
+- **Mobile/Web Dashboard** → remote control (IoT interface)  
 - **Bulbs (x2), Fan (x1), Water Pump (x1)**  
-- **Breadboard & Jumper Wires** → prototyping connections  
-- **Resistors (330Ω)** → protection for LEDs/sensors  
-- **Power Supply** → 5V regulated supply
-- **Cork Sheet** → prototype House
+- **Breadboard & Jumper Wires** → connections  
+- **Resistors (330Ω)** → sensor/LED protection  
+- **5V Regulated Power Supply**  
+- **Cork Sheet** → prototype house  
 
 ---
 
-## 💻 Software Requirements
-- Arduino IDE (with ESP32 Board Manager installed)  
-- ESP32 Wi-Fi libraries (WiFi.h, AsyncWebServer, etc.)  
+## 💻 Software Requirements  
+- Arduino IDE (with ESP32 board support)  
+- Libraries:  
+  - `WiFi.h`  
+  - `AsyncTCP.h`  
+  - `ESPAsyncWebServer.h`  
 - GitHub for version control  
-- Optional: Flutter/Android Studio (mobile app), Web framework (dashboard)  
+- Optional: Flutter/Android Studio (for mobile app), Web dashboard  
 
 ---
 
-## 📂 Repository Structure
+## ⚙️ System Workflow  
+1. **Manual Mode** → Appliances controlled via physical switches.  
+2. **IoT/Web Mode** → Control appliances and monitor status via ESP32 web server/mobile.  
+3. **Automatic Pump** → Ultrasonic sensor monitors water level → relay activates pump.  
+4. **Rain Cover System** → Rain sensor detects water → servo closes cover. When dry → servo reopens.  
+5. **Environmental Monitoring** → DHT11 continuously updates temperature & humidity on dashboard.  
 
+---
+
+## 📂 Repository Structure  
+/Alpha-Home-Automation
+│── /code → Arduino/ESP32 source code
+│── /mobile-app → Flutter/Android app 
+│── /web-dashboard → Web interface
+│── /docs → Project report, diagrams, references
+│── README.md → Project description
