@@ -1,4 +1,4 @@
-# IoT-Based Home Automation System & Auto Water Pump Control
+# IoT-Based Home Automation & Hybrid Control System
 
 **Team Name:** Team Alpha  
 **Supervisor:** Md. Hasibur Rahman, Lecturer  
