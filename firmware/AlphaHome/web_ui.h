@@ -1,9 +1,14 @@
+#pragma once
+// Web dashboard served at "/" (HTML + CSS + JS).
+// Live data and commands are exchanged over the WebSocket on port 81.
+
+const char htmlPage[] PROGMEM = R"HTML(
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ESP32 Smart Home - Team Alpha</title>
+<title>Alpha Home Automation</title>
 <style>
 :root{
   --bg:#0b1220;--card:#0f172a;--fg:#e5e7eb;
@@ -273,3 +278,4 @@ ws.onerror = (error) => {
 </script>
 </body>
 </html>
+)HTML";

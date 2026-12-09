@@ -7,7 +7,7 @@
 #include <ESPAsyncWebServer.h>
 
 #define LED 33
-//use pin 33 for blink external LED bulb - more details please check video tutorial
+// Early prototype: ESP32 soft-AP + WebSocket LED toggle ("led1on" / "led1off") on pin 33
 
 
 
