@@ -7,10 +7,10 @@ DHT dht(DHTPIN, DHTTYPE);
 
 void setup() {
   Serial.begin(115200);
-  Serial.println("\ntest dht");
+  Serial.println("\nDHT11 test");
   
   dht.begin();
-  Serial.println("dht suru");
+  Serial.println("DHT11 started");
   delay(2000);
 }
 
@@ -21,17 +21,18 @@ void loop() {
   
   // Check if reading failed
   if (isnan(temp) || isnan(humidity)) {
-    Serial.println("sensor error");
+    Serial.println("Sensor read error");
   } else {
-    Serial.println("\ndata read");
-    Serial.print("temp ");
+    Serial.println("\nReading");
+    Serial.print("Temperature: ");
     Serial.print(temp);
-    Serial.println("c");
+    Serial.println(" C");
     
-    Serial.print("humidity ");
+    Serial.print("Humidity: ");
     Serial.print(humidity);
     Serial.println(" %");
+  }
 
-//read 2 sec por por
+  // read every 2 s
   delay(2000);
 }
